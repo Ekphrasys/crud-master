@@ -1,0 +1,21 @@
+# Environnements virtuels Python (régénérés à l'installation)
+venv/
+.venv/
+
+# Fichiers Python compilés
+__pycache__/
+*.pyc
+
+# Vagrant (état local des VM)
+.vagrant/
+
+# Logs
+*.log
+
+# Éditeurs / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# NB : le .env est volontairement versionné (exigence du sujet)

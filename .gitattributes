@@ -1,0 +1,6 @@
+# Le projet est édité sous Windows mais exécuté sous Linux (WSL, VM).
+# On force les fins de ligne LF : un script .sh ou un .env en CRLF
+# provoque des erreurs du type "bad interpreter" ou des mots de passe
+# qui se terminent par un \r invisible.
+* text=auto eol=lf
+*.bat text eol=crlf
