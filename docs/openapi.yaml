@@ -1,0 +1,329 @@
+openapi: 3.0.3
+info:
+  title: crud-master - API Gateway
+  version: 1.0.0
+  description: |
+    Point d'entrée unique de la plateforme de streaming **crud-master**.
+
+    La Gateway route chaque requête vers le bon service, avec le bon protocole :
+
+    | Route | Service | Protocole |
+    |---|---|---|
+    | `/api/movies`, `/api/movies/{id}` | Inventory API (inventory-vm) | HTTP : requête relayée telle quelle, réponse renvoyée à l'identique |
+    | `/api/billing` | Billing API (billing-vm) | RabbitMQ : message publié dans la file `billing_queue` |
+
+    Les commandes sont **asynchrones** : la Gateway répond dès que RabbitMQ a
+    pris le message en charge, même si la Billing API est arrêtée. La commande
+    sera enregistrée dans `billing_db` dès que la Billing API redémarrera.
+
+    Toutes les erreurs sont renvoyées au format JSON : `{"error": "..."}`.
+servers:
+  - url: http://192.168.56.10:3000
+    description: gateway-vm (environnement Vagrant)
+  - url: http://localhost:3000
+    description: Développement local
+tags:
+  - name: Movies
+    description: Inventaire des films (relayé en HTTP vers l'Inventory API)
+  - name: Billing
+    description: Commandes (publiées dans RabbitMQ pour la Billing API)
+
+paths:
+  /api/movies:
+    get:
+      tags: [Movies]
+      summary: Lister les films
+      description: |
+        Renvoie tous les films, triés par id. Avec le paramètre `title`, ne renvoie
+        que les films dont le titre **contient** ce texte (recherche insensible à la casse).
+      operationId: listMovies
+      parameters:
+        - name: title
+          in: query
+          required: false
+          description: Texte à rechercher dans le titre (ex. `ali` trouve « Alien » et « Aliens »)
+          schema:
+            type: string
+          example: ali
+      responses:
+        '200':
+          description: Liste des films (éventuellement vide)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Movie'
+              example:
+                - id: 1
+                  title: Alien
+                  description: Sci-fi
+                - id: 2
+                  title: Aliens
+                  description: null
+        '502':
+          $ref: '#/components/responses/InventoryUnavailable'
+    post:
+      tags: [Movies]
+      summary: Créer un film
+      operationId: createMovie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MovieCreate'
+            example:
+              title: Inception
+              description: Un voleur qui s'infiltre dans les rêves
+      responses:
+        '201':
+          description: Film créé, avec l'id généré par la base
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movie'
+              example:
+                id: 3
+                title: Inception
+                description: Un voleur qui s'infiltre dans les rêves
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '502':
+          $ref: '#/components/responses/InventoryUnavailable'
+    delete:
+      tags: [Movies]
+      summary: Supprimer tous les films
+      operationId: deleteAllMovies
+      responses:
+        '200':
+          description: Tous les films ont été supprimés
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: 3 film(s) supprimé(s)
+        '502':
+          $ref: '#/components/responses/InventoryUnavailable'
+
+  /api/movies/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Identifiant du film (entier)
+        schema:
+          type: integer
+          minimum: 1
+        example: 1
+    get:
+      tags: [Movies]
+      summary: Récupérer un film
+      operationId: getMovie
+      responses:
+        '200':
+          description: Le film demandé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movie'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/InventoryUnavailable'
+    put:
+      tags: [Movies]
+      summary: Modifier un film
+      description: |
+        Mise à jour **partielle** : seuls les champs présents dans le corps sont
+        modifiés. Les champs absents gardent leur valeur actuelle.
+      operationId: updateMovie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MovieUpdate'
+            example:
+              description: Film de Christopher Nolan (2010)
+      responses:
+        '200':
+          description: Le film après modification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Movie'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/InventoryUnavailable'
+    delete:
+      tags: [Movies]
+      summary: Supprimer un film
+      operationId: deleteMovie
+      responses:
+        '200':
+          description: Film supprimé
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Film 1 supprimé
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/InventoryUnavailable'
+
+  /api/billing:
+    post:
+      tags: [Billing]
+      summary: Passer une commande
+      description: |
+        Publie le corps de la requête (sérialisé en JSON) dans la file RabbitMQ
+        `billing_queue`. La Billing API le consommera et créera une ligne dans
+        la table `orders` de `billing_db`.
+
+        La réponse `200` signifie que **RabbitMQ a reçu et stocké le message**
+        (message persistant, file durable), pas que la commande est déjà en base.
+        Si la Billing API est arrêtée, le message attend dans la file.
+
+        La route accepte aussi `/api/billing/` (avec un slash final).
+      operationId: createOrder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Order'
+            example:
+              user_id: "3"
+              number_of_items: "5"
+              total_amount: "180"
+      responses:
+        '200':
+          description: Message publié dans RabbitMQ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+              example:
+                message: Message posted
+        '400':
+          description: Le corps n'est pas un objet JSON
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: "Le corps doit être un objet JSON (Content-Type: application/json)"
+        '503':
+          description: RabbitMQ est injoignable, la commande n'a pas été enregistrée
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Service de facturation indisponible
+
+components:
+  schemas:
+    Movie:
+      type: object
+      required: [id, title, description]
+      properties:
+        id:
+          type: integer
+          description: Identifiant généré automatiquement
+          example: 1
+        title:
+          type: string
+          example: Alien
+        description:
+          type: string
+          nullable: true
+          example: Sci-fi
+    MovieCreate:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Obligatoire, non vide
+        description:
+          type: string
+          nullable: true
+          description: Facultatif
+    MovieUpdate:
+      type: object
+      description: Au moins un champ ; les champs absents ne sont pas modifiés
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: S'il est présent, il ne doit pas être vide
+        description:
+          type: string
+          nullable: true
+    Order:
+      type: object
+      description: |
+        Les valeurs peuvent être envoyées en texte (comme dans le sujet) ou en
+        nombre : la Billing API les convertit. Un message invalide est rejeté
+        par la Billing API (et journalisé), sans bloquer la file.
+      required: [user_id, number_of_items, total_amount]
+      properties:
+        user_id:
+          type: string
+          description: Identifiant de l'utilisateur (entier > 0)
+          example: "3"
+        number_of_items:
+          type: string
+          description: Nombre d'articles (entier > 0)
+          example: "5"
+        total_amount:
+          type: string
+          description: Montant total (décimal >= 0, 2 décimales en base)
+          example: "180"
+    Message:
+      type: object
+      properties:
+        message:
+          type: string
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Corps de requête invalide (JSON mal formé, titre manquant ou vide...)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Le champ 'title' est obligatoire et doit être un texte non vide
+    NotFound:
+      description: Aucun film avec cet id
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Film 42 introuvable
+    InventoryUnavailable:
+      description: L'Inventory API est injoignable (réponse générée par la Gateway)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error: Inventory API indisponible
