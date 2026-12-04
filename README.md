@@ -136,15 +136,18 @@ PM2 est enregistré comme service systemd (`pm2-root`) : les APIs redémarrent a
 
 ## Tester
 
-### 1. Inventory API, avec Postman
+### 1. Les deux APIs, avec Postman
 
 1. Importer `postman/crud-master.postman_collection.json`.
-2. Régler la variable de collection `baseUrl` :
-   - `http://192.168.56.10:3000` pour tester **à travers la Gateway** ;
-   - `http://192.168.56.11:8080` pour tester l'Inventory API en direct.
-3. Lancer la collection avec le **Collection Runner**, dans l'ordre.
+2. Lancer la collection avec le **Collection Runner**, dans l'ordre.
 
-La collection contient 19 requêtes et 36 tests qui couvrent les 7 routes, cas d'erreur compris (400, 404). Elle commence par vider la table, donc on peut la relancer autant de fois qu'on veut.
+La variable de collection `baseUrl` pointe déjà vers la Gateway (`http://192.168.56.10:3000`). En développement local, la remplacer par `http://localhost:3000`.
+
+La collection contient **24 requêtes** :
+- de 0 à 20, l'**Inventory API** : les 7 routes, cas d'erreur compris (400, 404), plus les requêtes de l'audit avec slash final ;
+- de 21 à 23, la **Billing API** : `POST /api/billing`, avec des valeurs en texte et en nombres, et un corps invalide.
+
+Elle commence par vider la table `movies`, donc on peut la relancer autant de fois qu'on veut. Elle se termine en laissant le film « A new movie » en base, pour la vérification avec `psql`.
 
 ### 2. Billing API, à travers la Gateway
 
@@ -178,6 +181,32 @@ sudo pm2 start billing_app
 
 Au redémarrage, la Billing API traite les messages en attente, et la commande apparaît dans `orders`.
 
+### 4. Consulter les bases avec psql
+
+> ⚠️ **Noms des bases.** Le projet suit le sujet : la base de l'Inventory API s'appelle **`movies_db`** et celle de la Billing API **`billing_db`**. Les tables s'appellent `movies` et `orders`. Ces noms se règlent dans le `.env` (`INVENTORY_DB_NAME`, `BILLING_DB_NAME`).
+
+Pour l'Inventory API :
+
+```bash
+vagrant ssh inventory-vm
+sudo -i -u postgres
+psql
+\l                    -- movies_db apparaît dans la liste
+\c movies_db
+TABLE movies;
+```
+
+Pour la Billing API :
+
+```bash
+vagrant ssh billing-vm
+sudo -i -u postgres
+psql
+\l                    -- billing_db apparaît dans la liste
+\c billing_db
+TABLE orders;
+```
+
 ---
 
 ## Documentation de l'API
@@ -194,7 +223,7 @@ Pour la consulter de façon interactive, deux options :
 |---|---|---|---|
 | GET | `/api/movies` | Liste des films | 200 |
 | GET | `/api/movies?title=xxx` | Films dont le titre contient `xxx` (insensible à la casse) | 200 |
-| POST | `/api/movies` | Crée un film (`title` obligatoire, `description` facultative) | 201, 400 |
+| POST | `/api/movies` | Crée un film (`title` obligatoire, `description` facultative) | 200, 400 |
 | DELETE | `/api/movies` | Supprime tous les films | 200 |
 | GET | `/api/movies/:id` | Un film | 200, 404 |
 | PUT | `/api/movies/:id` | Mise à jour partielle | 200, 400, 404 |
@@ -202,6 +231,10 @@ Pour la consulter de façon interactive, deux options :
 | POST | `/api/billing` | Publie une commande dans RabbitMQ | 200, 400, 503 |
 
 Si l'Inventory API est injoignable, la Gateway répond `502` sur les routes `/api/movies`.
+
+Les routes `/api/movies` et `/api/billing` acceptent aussi un slash final (`/api/movies/`, `/api/billing/`).
+
+La création d'un film renvoie `200` et non `201 Created`, qui serait le code REST habituel : c'est le code attendu par la grille d'audit.
 
 ---
 

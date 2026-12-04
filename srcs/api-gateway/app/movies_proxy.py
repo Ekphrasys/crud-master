@@ -15,7 +15,8 @@ log = logging.getLogger("gateway")
 METHODS = ["GET", "POST", "PUT", "DELETE"]
 
 
-@movies_bp.route("/api/movies", methods=METHODS)
+# strict_slashes=False : /api/movies/ (avec slash, comme dans l'audit) est aussi acceptée
+@movies_bp.route("/api/movies", methods=METHODS, strict_slashes=False)
 @movies_bp.route("/api/movies/<path:subpath>", methods=METHODS)
 def proxy_movies(subpath=None):
     # On reconstruit la même URL côté Inventory API.

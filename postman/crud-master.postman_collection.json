@@ -1,11 +1,11 @@
 {
   "info": {
-    "name": "crud-master - Inventory API",
-    "description": "Tests de l'Inventory API (CRUD sur /api/movies).\n\nLes requêtes sont pensées pour être lancées DANS L'ORDRE avec le Collection Runner : chaque requête prépare l'état attendu par la suivante (l'id du film créé est stocké dans la variable `movieId`).\n\nLa variable `baseUrl` pointe vers l'Inventory API en direct (http://localhost:8080). Pour tester à travers l'API Gateway, il suffit de la changer.",
+    "name": "crud-master - API Gateway (Inventory + Billing)",
+    "description": "Tests des deux APIs à travers l'API Gateway :\n- requêtes 0 à 20 : Inventory API (CRUD sur /api/movies), relayée en HTTP ;\n- requêtes 21 à 23 : Billing API, via RabbitMQ (POST /api/billing).\n\nLes requêtes sont pensées pour être lancées DANS L'ORDRE avec le Collection Runner : chaque requête prépare l'état attendu par la suivante (l'id du film créé est stocké dans la variable `movieId`).\n\nLa variable `baseUrl` pointe vers la Gateway dans gateway-vm (http://192.168.56.10:3000). En développement local : http://localhost:3000. Les requêtes 0 à 20 fonctionnent aussi directement sur l'Inventory API (http://192.168.56.11:8080).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "baseUrl", "value": "http://192.168.56.10:3000" },
     { "key": "movieId", "value": "" }
   ],
   "item": [
@@ -38,7 +38,7 @@
         "body": { "mode": "raw", "raw": "{\n  \"title\": \"Inception\",\n  \"description\": \"Un voleur qui s'infiltre dans les rêves\"\n}" }
       },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-        "pm.test('Statut 201 Created', () => pm.response.to.have.status(201));",
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
         "const movie = pm.response.json();",
         "pm.test('Le film a un id numérique', () => pm.expect(movie.id).to.be.a('number'));",
         "pm.test('Titre et description corrects', () => {",
@@ -58,7 +58,7 @@
         "body": { "mode": "raw", "raw": "{\n  \"title\": \"Alien\"\n}" }
       },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-        "pm.test('Statut 201 Created', () => pm.response.to.have.status(201));",
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
         "pm.test('Description null si absente', () => pm.expect(pm.response.json().description).to.be.null);"
       ]}}]
     },
@@ -71,7 +71,7 @@
         "body": { "mode": "raw", "raw": "{\n  \"title\": \"Aliens\",\n  \"description\": \"La suite\"\n}" }
       },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
-        "pm.test('Statut 201 Created', () => pm.response.to.have.status(201));"
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));"
       ]}}]
     },
     {
@@ -233,6 +233,73 @@
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
         "pm.test('Statut 200', () => pm.response.to.have.status(200));",
         "pm.test('Tableau vide', () => pm.expect(pm.response.json()).to.be.empty);"
+      ]}}]
+    },
+    {
+      "name": "19. POST /api/movies/ - avec slash final (requête de l'audit)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/movies/",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"A new movie\",\n  \"description\": \"Very short description\"\n}" },
+        "description": "Requête exacte de la grille d'audit. Le film reste en base à la fin de la collection, pour la vérification avec psql."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Film créé', () => pm.expect(pm.response.json().title).to.eql('A new movie'));"
+      ]}}]
+    },
+    {
+      "name": "20. GET /api/movies/ - avec slash final (requête de l'audit)",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/movies/" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Réponse en JSON', () => pm.response.to.be.json);",
+        "pm.test('Contient le dernier film ajouté', () => {",
+        "  const last = pm.response.json().slice(-1)[0];",
+        "  pm.expect(last.title).to.eql('A new movie');",
+        "  pm.expect(last.description).to.eql('Very short description');",
+        "});"
+      ]}}]
+    },
+    {
+      "name": "21. POST /api/billing/ - commande (Billing API via RabbitMQ)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/billing/",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"user_id\": \"20\",\n  \"number_of_items\": \"99\",\n  \"total_amount\": \"250\"\n}" },
+        "description": "Uniquement via la Gateway : la Billing API n'a pas de route HTTP. La Gateway publie le message dans billing_queue et répond tout de suite, même si la Billing API est arrêtée."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Message posted', () => pm.expect(pm.response.json().message).to.eql('Message posted'));"
+      ]}}]
+    },
+    {
+      "name": "22. POST /api/billing - valeurs numériques",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/billing",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"user_id\": 21,\n  \"number_of_items\": 2,\n  \"total_amount\": 39.90\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Message posted', () => pm.expect(pm.response.json().message).to.eql('Message posted'));"
+      ]}}]
+    },
+    {
+      "name": "23. POST /api/billing - erreur : corps non JSON",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/billing",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "ceci n'est pas du JSON" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 400 Bad Request', () => pm.response.to.have.status(400));",
+        "pm.test('Erreur en JSON', () => pm.expect(pm.response.json()).to.have.property('error'));"
       ]}}]
     }
   ]

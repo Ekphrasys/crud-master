@@ -17,6 +17,9 @@ info:
     sera enregistrée dans `billing_db` dès que la Billing API redémarrera.
 
     Toutes les erreurs sont renvoyées au format JSON : `{"error": "..."}`.
+
+    Les routes `/api/movies` et `/api/billing` acceptent aussi un slash final
+    (`/api/movies/`, `/api/billing/`).
 servers:
   - url: http://192.168.56.10:3000
     description: gateway-vm (environnement Vagrant)
@@ -77,7 +80,7 @@ paths:
               title: Inception
               description: Un voleur qui s'infiltre dans les rêves
       responses:
-        '201':
+        '200':
           description: Film créé, avec l'id généré par la base
           content:
             application/json:
