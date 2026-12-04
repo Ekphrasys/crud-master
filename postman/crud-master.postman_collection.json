@@ -1,0 +1,239 @@
+{
+  "info": {
+    "name": "crud-master - Inventory API",
+    "description": "Tests de l'Inventory API (CRUD sur /api/movies).\n\nLes requêtes sont pensées pour être lancées DANS L'ORDRE avec le Collection Runner : chaque requête prépare l'état attendu par la suivante (l'id du film créé est stocké dans la variable `movieId`).\n\nLa variable `baseUrl` pointe vers l'Inventory API en direct (http://localhost:8080). Pour tester à travers l'API Gateway, il suffit de la changer.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "movieId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. Reset - DELETE /api/movies",
+      "request": {
+        "method": "DELETE",
+        "url": "{{baseUrl}}/api/movies",
+        "description": "Vide la table pour partir d'un état connu."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Message de confirmation', () => pm.expect(pm.response.json()).to.have.property('message'));"
+      ]}}]
+    },
+    {
+      "name": "1. GET /api/movies - base vide",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/movies" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Renvoie un tableau vide', () => pm.expect(pm.response.json()).to.be.an('array').that.is.empty);"
+      ]}}]
+    },
+    {
+      "name": "2. POST /api/movies - créer Inception",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/movies",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Inception\",\n  \"description\": \"Un voleur qui s'infiltre dans les rêves\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 201 Created', () => pm.response.to.have.status(201));",
+        "const movie = pm.response.json();",
+        "pm.test('Le film a un id numérique', () => pm.expect(movie.id).to.be.a('number'));",
+        "pm.test('Titre et description corrects', () => {",
+        "  pm.expect(movie.title).to.eql('Inception');",
+        "  pm.expect(movie.description).to.eql(\"Un voleur qui s'infiltre dans les rêves\");",
+        "});",
+        "// On garde l'id pour les requêtes suivantes",
+        "pm.collectionVariables.set('movieId', movie.id);"
+      ]}}]
+    },
+    {
+      "name": "3. POST /api/movies - créer Alien (sans description)",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/movies",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Alien\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 201 Created', () => pm.response.to.have.status(201));",
+        "pm.test('Description null si absente', () => pm.expect(pm.response.json().description).to.be.null);"
+      ]}}]
+    },
+    {
+      "name": "4. POST /api/movies - créer Aliens",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/movies",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Aliens\",\n  \"description\": \"La suite\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 201 Created', () => pm.response.to.have.status(201));"
+      ]}}]
+    },
+    {
+      "name": "5. POST /api/movies - erreur : titre manquant",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/movies",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"description\": \"Pas de titre\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 400 Bad Request', () => pm.response.to.have.status(400));",
+        "pm.test('Message d\\'erreur présent', () => pm.expect(pm.response.json()).to.have.property('error'));"
+      ]}}]
+    },
+    {
+      "name": "6. POST /api/movies - erreur : JSON invalide",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/api/movies",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{ ceci n'est pas du JSON" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 400 Bad Request', () => pm.response.to.have.status(400));"
+      ]}}]
+    },
+    {
+      "name": "7. GET /api/movies - tous les films",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/movies" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('3 films', () => pm.expect(pm.response.json()).to.have.lengthOf(3));",
+        "pm.test('Chaque film a id, title, description', () => {",
+        "  pm.response.json().forEach(m => pm.expect(m).to.have.all.keys('id', 'title', 'description'));",
+        "});"
+      ]}}]
+    },
+    {
+      "name": "8. GET /api/movies?title=ALIEN - filtre par titre",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/movies?title=ALIEN",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "movies"],
+          "query": [{ "key": "title", "value": "ALIEN" }]
+        },
+        "description": "La recherche est partielle et insensible à la casse."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "const titles = pm.response.json().map(m => m.title).sort();",
+        "pm.test('Trouve Alien et Aliens, pas Inception', () => pm.expect(titles).to.eql(['Alien', 'Aliens']));"
+      ]}}]
+    },
+    {
+      "name": "9. GET /api/movies?title=xyz - aucun résultat",
+      "request": {
+        "method": "GET",
+        "url": {
+          "raw": "{{baseUrl}}/api/movies?title=xyz",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "movies"],
+          "query": [{ "key": "title", "value": "xyz" }]
+        }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Tableau vide', () => pm.expect(pm.response.json()).to.be.empty);"
+      ]}}]
+    },
+    {
+      "name": "10. GET /api/movies/:id - un film",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/movies/{{movieId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('C\\'est bien Inception', () => {",
+        "  const movie = pm.response.json();",
+        "  pm.expect(movie.id).to.eql(Number(pm.collectionVariables.get('movieId')));",
+        "  pm.expect(movie.title).to.eql('Inception');",
+        "});"
+      ]}}]
+    },
+    {
+      "name": "11. PUT /api/movies/:id - modifier la description",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/movies/{{movieId}}",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"description\": \"Film de Christopher Nolan (2010)\"\n}" },
+        "description": "Mise à jour partielle : seuls les champs envoyés changent."
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "const movie = pm.response.json();",
+        "pm.test('Description mise à jour', () => pm.expect(movie.description).to.eql('Film de Christopher Nolan (2010)'));",
+        "pm.test('Titre inchangé', () => pm.expect(movie.title).to.eql('Inception'));"
+      ]}}]
+    },
+    {
+      "name": "12. PUT /api/movies/:id - erreur : titre vide",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/movies/{{movieId}}",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 400 Bad Request', () => pm.response.to.have.status(400));"
+      ]}}]
+    },
+    {
+      "name": "13. PUT /api/movies/999999 - erreur : film inexistant",
+      "request": {
+        "method": "PUT",
+        "url": "{{baseUrl}}/api/movies/999999",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"title\": \"Fantôme\"\n}" }
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 404 Not Found', () => pm.response.to.have.status(404));"
+      ]}}]
+    },
+    {
+      "name": "14. DELETE /api/movies/:id - supprimer un film",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/api/movies/{{movieId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Message de confirmation', () => pm.expect(pm.response.json()).to.have.property('message'));"
+      ]}}]
+    },
+    {
+      "name": "15. GET /api/movies/:id - erreur : film supprimé",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/movies/{{movieId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 404 Not Found', () => pm.response.to.have.status(404));",
+        "pm.test('Erreur en JSON', () => pm.expect(pm.response.json()).to.have.property('error'));"
+      ]}}]
+    },
+    {
+      "name": "16. DELETE /api/movies/:id - erreur : déjà supprimé",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/api/movies/{{movieId}}" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 404 Not Found', () => pm.response.to.have.status(404));"
+      ]}}]
+    },
+    {
+      "name": "17. DELETE /api/movies - tout supprimer",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/api/movies" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('2 films supprimés', () => pm.expect(pm.response.json().message).to.include('2'));"
+      ]}}]
+    },
+    {
+      "name": "18. GET /api/movies - base vide après suppression",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/movies" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Statut 200', () => pm.response.to.have.status(200));",
+        "pm.test('Tableau vide', () => pm.expect(pm.response.json()).to.be.empty);"
+      ]}}]
+    }
+  ]
+}
